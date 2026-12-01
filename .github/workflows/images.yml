@@ -59,7 +59,10 @@ jobs:
           EVENT: ${{ github.event_name }}
         run: |
           # Nothing to build until mongodb-wolfi has published a release.
-          latest="$(gh api repos/Jaturu/mongodb-wolfi/releases/latest --jq .tag_name 2>/dev/null || true)"
+          latest=""
+          if out="$(gh api repos/Jaturu/mongodb-wolfi/releases/latest --jq .tag_name 2>/dev/null)"; then
+            latest="$out"
+          fi
           version="${INPUT_VERSION:-${latest#v}}"
           if [ -z "$version" ]; then
             echo "build=false" >> "$GITHUB_OUTPUT"
