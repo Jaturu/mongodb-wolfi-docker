@@ -27,22 +27,34 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           rc=0
-          for tag in 8.0 8.0-dev; do
-            if ! docker manifest inspect "ghcr.io/jaturu/mongod:$tag" >/dev/null 2>&1; then
-              echo "ghcr.io/jaturu/mongod:$tag is not published or not public yet, skipped"
+          # The newest image of each name, from this repository's newest release of it.
+          releases="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '.[].tagName')"
+          mongosh="$(echo "$releases" | grep -m1 '^mongosh-' | sed 's/^mongosh-//' || true)"
+          refs="mongod:8.0 mongod:8.0-dev"
+          [ -z "$mongosh" ] || refs="$refs mongosh:$mongosh mongosh:$mongosh-dev"
+          for ref in $refs; do
+            if ! docker manifest inspect "ghcr.io/jaturu/$ref" >/dev/null 2>&1; then
+              echo "ghcr.io/jaturu/$ref is not published or not public yet, skipped"
               continue
             fi
-            echo "## ghcr.io/jaturu/mongod:$tag" | tee -a report.md
-            docker run --rm --entrypoint grype "$SCANNERS" "ghcr.io/jaturu/mongod:$tag" \
+            echo "## ghcr.io/jaturu/$ref" | tee -a report.md
+            docker run --rm --entrypoint grype "$SCANNERS" "ghcr.io/jaturu/$ref" \
               --only-fixed --fail-on high 2>&1 | tee -a report.md || rc=1
           done
+          # The package SBOMs of the newest mongod and mongosh releases.
           mkdir -p sbom
-          if gh release download --repo Jaturu/mongodb-wolfi --pattern '*.x86_64.spdx.json' --dir sbom 2>/dev/null; then
-            f="$(basename "$(ls sbom/*.spdx.json)")"
-            echo "## mongod package SBOM $f" | tee -a report.md
-            docker run --rm -v "$PWD/sbom":/sbom --entrypoint grype "$SCANNERS" "sbom:/sbom/$f" \
+          for pattern in 'mongod-8.0-*.x86_64.spdx.json' 'mongosh-*.x86_64.spdx.json'; do
+            tag="$(gh release list --repo Jaturu/mongodb-wolfi --limit 100 --json tagName --jq '.[].tagName' \
+              | grep -m1 -E "$( [ "${pattern%%-*}" = mongosh ] && echo '^mongosh-v' || echo '^v8\.0\.' )" || true)"
+            [ -n "$tag" ] || continue
+            gh release download "$tag" --repo Jaturu/mongodb-wolfi --pattern "$pattern" --dir sbom --clobber
+          done
+          for f in sbom/*.spdx.json; do
+            [ -e "$f" ] || continue
+            echo "## package SBOM $(basename "$f")" | tee -a report.md
+            docker run --rm -v "$PWD/sbom":/sbom --entrypoint grype "$SCANNERS" "sbom:/sbom/$(basename "$f")" \
               --only-fixed --fail-on high 2>&1 | tee -a report.md || rc=1
-          fi
+          done
           exit "$rc"
 
       - name: Open an issue
@@ -50,7 +62,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          title="Fixable High or Critical findings in the mongod images"
+          title="Fixable High or Critical findings in the images"
           open="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "$title in:title" --json number --jq length)"
           if [ "$open" = 0 ]; then
             gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body-file report.md

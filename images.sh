@@ -1,15 +1,20 @@
 #!/usr/bin/env bash
-# Builds the mongod images with apko from the published apk repository.
+# Builds the mongod or mongosh images with apko from the published apk repository.
 # Usage: ./images.sh <version> test             build both variants for this host and smoke test them
 #        ./images.sh <version> publish <image> <tag>...   push both variants, -dev adds its suffix
+# NAME picks the image, mongod (default) or mongosh, and <version> is that package's version.
 # REPO overrides the apk repository, a URL or a local directory such as publish.sh's site/.
 set -euo pipefail
 
 APKO=cgr.dev/chainguard/apko@sha256:627d5cb31ef831748e2ae3528a0d7760276f823a6efc4f31b3a4cb87223fee73
 VARIANTS=("" "-dev")
+NAME="${NAME:-mongod}"
+# The server the mongosh image is tested against.
+MONGOD_IMAGE="${MONGOD_IMAGE:-ghcr.io/jaturu/mongod:8.0}"
 
 [ $# -ge 2 ] || { echo "usage: $0 <version> test|publish [<image> <tag>...]" >&2; exit 2; }
 version="$1" mode="$2"; shift 2
+case "$NAME" in mongod|mongosh) ;; *) echo "unknown image: $NAME" >&2; exit 2 ;; esac
 cd "$(dirname "$0")"
 repo="${REPO:-https://jaturu.github.io/mongodb-wolfi}"
 
@@ -25,9 +30,34 @@ apko() { docker run --rm --user "$(id -u):$(id -g)" "${mounts[@]}" "$APKO" "$@";
 
 # Each variant's config, with its package versions locked so tests and publishing match.
 for v in "${VARIANTS[@]}"; do
-    sed -e "s#@VERSION@#$version#" -e "s#@REPO@#$repo#" "images/mongod$v.apko.yaml" > "work-images/mongod$v.yaml"
-    apko lock "mongod$v.yaml" --output "mongod$v.lock.json"
+    sed -e "s#@VERSION@#$version#" -e "s#@REPO@#$repo#" "images/$NAME$v.apko.yaml" > "work-images/$NAME$v.yaml"
+    apko lock "$NAME$v.yaml" --output "$NAME$v.lock.json"
 done
+
+# The client image against a running mongod: mongosh, then a dump and restore with the tools.
+smoke_mongosh() {
+    local img="$1" cid out
+    cid="$(docker run -d "$MONGOD_IMAGE")"
+    trap 'docker rm -f "$cid" >/dev/null' RETURN
+    [ "$(docker inspect -f '{{.Config.User}}' "$img")" = 65532 ] || { echo "$img: not running as 65532" >&2; return 1; }
+    for _ in $(seq 60); do
+        docker run --rm --network "container:$cid" "$img" --quiet --eval 'db.adminCommand({ping: 1}).ok' \
+            >/dev/null 2>&1 && break
+        sleep 1
+    done
+    out="$(docker run --rm --network "container:$cid" "$img" --quiet mongodb://127.0.0.1:27017/smoke \
+        --eval 'db.t.insertMany([{x: 1}, {x: 2}]); print(db.t.countDocuments(), db.version())')"
+    echo "smoke: $out"
+    [ "${out%% *}" = 2 ] || { echo "$img: unexpected mongosh output" >&2; return 1; }
+    docker run --rm --network "container:$cid" --entrypoint mongodump "$img" \
+        --uri mongodb://127.0.0.1:27017 --db smoke --archive --gzip > work-images/smoke.archive
+    docker run --rm -i --network "container:$cid" --entrypoint mongorestore "$img" \
+        --uri mongodb://127.0.0.1:27017 --archive --gzip --nsFrom 'smoke.*' --nsTo 'restored.*' < work-images/smoke.archive
+    out="$(docker run --rm --network "container:$cid" "$img" --quiet mongodb://127.0.0.1:27017/restored \
+        --eval 'print(db.t.countDocuments())')"
+    [ "$out" = 2 ] || { echo "$img: restore did not bring back the data" >&2; return 1; }
+    echo "smoke: mongodump and mongorestore round trip"
+}
 
 smoke() {
     local img="$1" cid port=27099
@@ -53,10 +83,10 @@ case "$mode" in
 test)
     case "$(uname -m)" in x86_64) arch=x86_64 ;; aarch64|arm64) arch=aarch64 ;; esac
     for v in "${VARIANTS[@]}"; do
-        apko build --lockfile "mongod$v.lock.json" --arch "$arch" "mongod$v.yaml" "mongod-test:latest$v" "mongod$v.tar"
-        img="$(docker load -i "work-images/mongod$v.tar" | sed -n 's/^Loaded image: //p' | tail -1)"
+        apko build --lockfile "$NAME$v.lock.json" --arch "$arch" "$NAME$v.yaml" "$NAME-test:latest$v" "$NAME$v.tar"
+        img="$(docker load -i "work-images/$NAME$v.tar" | sed -n 's/^Loaded image: //p' | tail -1)"
         echo "testing $img"
-        smoke "$img"
+        if [ "$NAME" = mongosh ]; then smoke_mongosh "$img"; else smoke "$img"; fi
         if [ "$v" = -dev ]; then
             docker run --rm --entrypoint sh "$img" -c 'apk --version && id -u'
         fi
@@ -69,8 +99,8 @@ publish)
         refs=()
         for t in "$@"; do refs+=("$image:$t$v"); done
         mkdir -p "work-images/sbom$v"
-        apko publish --lockfile "mongod$v.lock.json" --sbom-path "sbom$v" --image-refs "refs$v.txt" \
-            "mongod$v.yaml" "${refs[@]}"
+        apko publish --lockfile "$NAME$v.lock.json" --sbom-path "sbom$v" --image-refs "refs$v.txt" \
+            "$NAME$v.yaml" "${refs[@]}"
         cat "work-images/refs$v.txt"
     done
     ;;

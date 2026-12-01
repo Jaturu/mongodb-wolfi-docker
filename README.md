@@ -28,12 +28,31 @@ docker run -d -p 27017:27017 -v mongo-data:/data/db ghcr.io/jaturu/mongod:8.0
 
 The entrypoint is `mongod`. Arguments replace the default `--bind_ip_all --dbpath /data/db`.
 
+### Client image
+
+`ghcr.io/jaturu/mongosh` holds mongosh, built from source in mongodb-wolfi, and Wolfi's
+`mongo-tools` (mongodump, mongorestore, mongoexport, mongoimport, mongostat, mongotop,
+mongofiles). No server. It runs as uid 65532, and the entrypoint is `mongosh`. Tags follow the same
+scheme with mongosh's version, such as `2.14.3-r0-20261201`, `2.14.3-r0` and `2.14`, each with a
+`-dev` variant that adds busybox and apk for scripts.
+
+```sh
+docker run --rm -it ghcr.io/jaturu/mongosh:2.14 mongodb://mongod.example:27017
+docker run --rm --entrypoint mongodump ghcr.io/jaturu/mongosh:2.14 --uri mongodb://mongod.example:27017 --archive > backup.archive
+```
+
+Client-side field level encryption and Queryable Encryption are not available in this mongosh,
+since Wolfi has no libmongocrypt package.
+
 ## When images are built
 
-Images are built only when mongodb-wolfi releases a new package (checked once a day), when the
-image configuration here changes, or by hand for an exception rebuild. They are never rebuilt on
-a schedule. A daily rescan checks the newest images and the mongod package SBOM against current
-vulnerability data and opens an issue when a fixable High or Critical finding appears.
+Images are built only when mongodb-wolfi releases a new package (checked once a day), when an
+image's configuration here changes, or by hand for an exception rebuild. They are never rebuilt
+on a schedule. Every build is smoke tested on both architectures first: the mongod image takes
+writes and reads, and the client image runs mongosh and a mongodump and mongorestore round trip
+against the published mongod image. A daily rescan checks the newest images and the package
+SBOMs against current vulnerability data and opens an issue when a fixable High or Critical
+finding appears.
 
 Each build is a release in this repository with the image digests and a lock file listing every
 package in each image at its exact version. Images are signed with cosign, keyless:

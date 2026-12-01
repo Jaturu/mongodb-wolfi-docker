@@ -1,8 +1,8 @@
 name: images
 
-# Builds the mongod images from the published apk repository, smoke tests them on both
-# architectures, then pushes them with a dated tag that never moves plus moving tags.
-# Runs when mongodb-wolfi has a release with no images yet (checked daily), when the image
+# Builds the mongod and mongosh images from the published apk repository, smoke tests them on
+# both architectures, then pushes them with a dated tag that never moves plus moving tags.
+# Runs when mongodb-wolfi has a release with no image yet (checked daily), when the image
 # configuration changes, or by hand for an exception rebuild. Chart changes never start it.
 on:
   schedule:
@@ -11,13 +11,15 @@ on:
     branches: [main]
     paths:
       - images/**
-      - images.sh
-      - mongodb-wolfi.rsa.pub
-      - .github/workflows/images.yml
   workflow_dispatch:
     inputs:
+      image:
+        description: Which images to build
+        type: choice
+        options: [all, mongod, mongosh]
+        default: all
       version:
-        description: Package version, such as 8.0.38-r0. Empty means the latest release.
+        description: Package version, such as 8.0.38-r0. Empty means the latest release. Needs one image.
         type: string
         default: ""
 
@@ -25,7 +27,6 @@ permissions:
   contents: read
 
 env:
-  IMAGE: ghcr.io/jaturu/mongod
   APK_REPO: https://jaturu.github.io/mongodb-wolfi
 
 concurrency:
@@ -39,11 +40,11 @@ jobs:
       contents: read
       packages: read
     outputs:
-      version: ${{ steps.plan.outputs.version }}
-      build: ${{ steps.plan.outputs.build }}
+      builds: ${{ steps.plan.outputs.builds }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
@@ -55,42 +56,56 @@ jobs:
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
+          IMAGE: ${{ inputs.image || 'all' }}
           INPUT_VERSION: ${{ inputs.version }}
           EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
         run: |
-          # Nothing to build until mongodb-wolfi has published a release.
-          latest=""
-          if out="$(gh api repos/Jaturu/mongodb-wolfi/releases/latest --jq .tag_name 2>/dev/null)"; then
-            latest="$out"
-          fi
-          version="${INPUT_VERSION:-${latest#v}}"
-          if [ -z "$version" ]; then
-            echo "build=false" >> "$GITHUB_OUTPUT"
-            echo "no mongodb-wolfi release yet"
-            exit 0
+          # A push rebuilds only the images whose own configuration changed. Changes to the
+          # shared script or this workflow take effect at the next build, or by hand.
+          if [ "$EVENT" = push ]; then
+            changed="$(git diff --name-only "$BEFORE" "$GITHUB_SHA" -- images/ 2>/dev/null || true)"
+            IMAGE=none
+            echo "$changed" | grep -q '^images/mongod' && IMAGE=mongod
+            echo "$changed" | grep -q '^images/mongosh' && { [ "$IMAGE" = mongod ] && IMAGE=all || IMAGE=mongosh; }
+            echo "changed: ${changed:-nothing under images/}, building: $IMAGE"
           fi
           # The key in this repo must be the one the apk repository serves.
           curl -fsSL "$APK_REPO/mongodb-wolfi.rsa.pub" | cmp - mongodb-wolfi.rsa.pub
-          build=true
-          if [ "$EVENT" = schedule ] && docker manifest inspect "$IMAGE:$version" >/dev/null 2>&1; then
-            build=false
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "build=$build" >> "$GITHUB_OUTPUT"
-          echo "version $version, build $build"
+          tags="$(gh api "repos/Jaturu/mongodb-wolfi/releases?per_page=100" --jq '.[]|select(.draft|not)|.tag_name')"
+          builds="[]"
+          for name in mongod mongosh; do
+            [ "$IMAGE" = all ] || [ "$IMAGE" = "$name" ] || continue
+            case "$name" in
+              mongod) pattern='^v8\.0\.' strip=v ;;
+              mongosh) pattern='^mongosh-v' strip=mongosh-v ;;
+            esac
+            # Newest release of that package, the release list is newest first.
+            latest="$(echo "$tags" | grep -m1 -E "$pattern" || true)"
+            version="${INPUT_VERSION:-${latest#"$strip"}}"
+            if [ -z "$version" ]; then echo "$name: no release yet"; continue; fi
+            if [ "$EVENT" = schedule ] && docker manifest inspect "ghcr.io/jaturu/$name:$version" >/dev/null 2>&1; then
+              echo "$name $version: image exists"; continue
+            fi
+            echo "$name $version: build"
+            builds="$(echo "$builds" | jq -c --arg n "$name" --arg v "$version" '. + [{name: $n, version: $v}]')"
+          done
+          echo "builds=$builds" >> "$GITHUB_OUTPUT"
 
   test:
     needs: plan
-    if: ${{ needs.plan.outputs.build == 'true' }}
+    if: ${{ needs.plan.outputs.builds != '[]' }}
     strategy:
       fail-fast: false
       matrix:
+        build: ${{ fromJSON(needs.plan.outputs.builds) }}
+        arch: [x86_64, aarch64]
         include:
           - arch: x86_64
             runner: ubuntu-24.04
           - arch: aarch64
             runner: ubuntu-24.04-arm
-    name: test (${{ matrix.arch }})
+    name: test ${{ matrix.build.name }} (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -99,11 +114,17 @@ jobs:
 
       - name: Build and smoke test
         env:
-          VERSION: ${{ needs.plan.outputs.version }}
+          NAME: ${{ matrix.build.name }}
+          VERSION: ${{ matrix.build.version }}
         run: ./images.sh "$VERSION" test
 
   publish:
     needs: [plan, test]
+    strategy:
+      fail-fast: false
+      matrix:
+        build: ${{ fromJSON(needs.plan.outputs.builds) }}
+    name: publish ${{ matrix.build.name }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -126,7 +147,8 @@ jobs:
       - name: Tags
         id: tags
         env:
-          VERSION: ${{ needs.plan.outputs.version }}
+          IMAGE: ghcr.io/jaturu/${{ matrix.build.name }}
+          VERSION: ${{ matrix.build.version }}
         run: |
           d="$(date -u +%Y%m%d)" n=0 stamp=""
           while :; do
@@ -138,7 +160,9 @@ jobs:
 
       - name: Publish
         env:
-          VERSION: ${{ needs.plan.outputs.version }}
+          NAME: ${{ matrix.build.name }}
+          IMAGE: ghcr.io/jaturu/${{ matrix.build.name }}
+          VERSION: ${{ matrix.build.version }}
           FIXED: ${{ steps.tags.outputs.fixed }}
         run: |
           export DOCKER_CONFIG="$HOME/.docker"
@@ -155,11 +179,17 @@ jobs:
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.plan.outputs.version }}
+          NAME: ${{ matrix.build.name }}
+          IMAGE: ghcr.io/jaturu/${{ matrix.build.name }}
+          VERSION: ${{ matrix.build.version }}
           FIXED: ${{ steps.tags.outputs.fixed }}
         run: |
+          case "$NAME" in
+            mongod) tag="$FIXED" pkgtag="v$VERSION" pkg=mongod-8.0 ;;
+            mongosh) tag="mongosh-$FIXED" pkgtag="mongosh-v$VERSION" pkg=mongosh ;;
+          esac
           {
-            echo "Images of mongod-8.0 $VERSION from the [mongodb-wolfi](https://github.com/Jaturu/mongodb-wolfi/releases/tag/v$VERSION) apk repository."
+            echo "Images of $pkg $VERSION from the [mongodb-wolfi](https://github.com/Jaturu/mongodb-wolfi/releases/tag/$pkgtag) apk repository."
             echo
             echo "| Image | Digest |"
             echo "| --- | --- |"
@@ -169,7 +199,9 @@ jobs:
             echo "The lock files list every package in each image at its exact version."
             echo "Check a signature with \`cosign verify $IMAGE:$FIXED --certificate-identity-regexp '^https://github.com/$GITHUB_REPOSITORY/' --certificate-oidc-issuer https://token.actions.githubusercontent.com\`."
           } > notes.md
-          cp work-images/mongod.lock.json "mongod-$FIXED.lock.json"
-          cp work-images/mongod-dev.lock.json "mongod-$FIXED-dev.lock.json"
-          gh release create "$FIXED" "mongod-$FIXED.lock.json" "mongod-$FIXED-dev.lock.json" \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "mongod $FIXED" --notes-file notes.md
+          cp "work-images/$NAME.lock.json" "$NAME-$FIXED.lock.json"
+          cp "work-images/$NAME-dev.lock.json" "$NAME-$FIXED-dev.lock.json"
+          latest=true; [ "$NAME" = mongod ] || latest=false
+          gh release create "$tag" "$NAME-$FIXED.lock.json" "$NAME-$FIXED-dev.lock.json" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$NAME $FIXED" --notes-file notes.md \
+            --latest="$latest"
