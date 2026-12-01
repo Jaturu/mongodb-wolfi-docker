@@ -1,0 +1,37 @@
+# Every optional part turned on.
+image:
+  tag: 8.0.38-r0-20261201
+extraArgs: ["--auth"]
+extraEnv:
+  - name: TZ
+    value: UTC
+serviceAccount:
+  annotations:
+    example.com/note: test
+podAnnotations:
+  example.com/note: test
+service:
+  annotations:
+    example.com/note: test
+persistence:
+  storageClass: standard
+  size: 20Gi
+resources:
+  requests:
+    cpu: 250m
+    memory: 1Gi
+  limits:
+    memory: 2Gi
+networkPolicy:
+  enabled: true
+  from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: apps
+nodeSelector:
+  kubernetes.io/arch: arm64
+tolerations:
+  - key: dedicated
+    operator: Equal
+    value: db
+    effect: NoSchedule

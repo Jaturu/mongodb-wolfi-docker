@@ -1,0 +1,23 @@
+suite: networkpolicy
+templates:
+  - templates/networkpolicy.yaml
+tests:
+  - it: is off by default
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: allows only the listed peers
+    set:
+      networkPolicy.enabled: true
+      networkPolicy.from:
+        - podSelector:
+            matchLabels:
+              app: client
+    asserts:
+      - equal:
+          path: spec.ingress[0].from[0].podSelector.matchLabels.app
+          value: client
+      - equal:
+          path: spec.ingress[0].ports[0].port
+          value: mongodb

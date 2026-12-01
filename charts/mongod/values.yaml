@@ -1,0 +1,118 @@
+image:
+  # -- Image repository
+  repository: ghcr.io/jaturu/mongod
+  # -- Image tag. Defaults to the chart's appVersion, which follows the newest image of that
+  # package. Set a dated tag such as `8.0.38-r0-20261201` for one that never changes.
+  tag: ""
+  # -- Image digest, used instead of the tag when set, e.g. `sha256:...`
+  digest: ""
+  # -- Image pull policy
+  pullPolicy: IfNotPresent
+
+# -- Image pull secrets
+imagePullSecrets: []
+
+# -- Override the name used in resource names
+nameOverride: ""
+# -- Override the full resource name
+fullnameOverride: ""
+
+# -- Extra mongod command line arguments, added after `--bind_ip_all --dbpath /data/db`.
+# Add `--auth` once an admin user exists, see the README.
+extraArgs: []
+
+# -- Extra environment variables for the mongod container
+extraEnv: []
+
+serviceAccount:
+  # -- Create a ServiceAccount
+  create: true
+  # -- ServiceAccount name. Generated from the full name when empty.
+  name: ""
+  # -- ServiceAccount annotations
+  annotations: {}
+
+# -- Pod annotations
+podAnnotations: {}
+# -- Pod labels
+podLabels: {}
+
+# -- Pod security context. The image runs as uid 999.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 999
+  runAsGroup: 999
+  fsGroup: 999
+  fsGroupChangePolicy: OnRootMismatch
+  seccompProfile:
+    type: RuntimeDefault
+
+# -- Container security context
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+
+service:
+  # -- Service type
+  type: ClusterIP
+  # -- Service port
+  port: 27017
+  # -- Service annotations
+  annotations: {}
+
+persistence:
+  # -- Store data in a PersistentVolumeClaim. Without it, data lives in an emptyDir and is
+  # lost with the pod.
+  enabled: true
+  # -- StorageClass. Empty uses the cluster default.
+  storageClass: ""
+  # -- Access modes
+  accessModes: ["ReadWriteOnce"]
+  # -- Volume size
+  size: 10Gi
+  # -- PersistentVolumeClaim annotations
+  annotations: {}
+
+# -- Resource requests and limits. With a memory limit, mongod sizes its cache to fit.
+resources:
+  requests:
+    cpu: 100m
+    memory: 512Mi
+
+# -- Startup probe. The image has no shell, so the probes check the port.
+startupProbe:
+  tcpSocket:
+    port: mongodb
+  periodSeconds: 5
+  failureThreshold: 60
+
+# -- Liveness probe
+livenessProbe:
+  tcpSocket:
+    port: mongodb
+  periodSeconds: 20
+  failureThreshold: 6
+
+# -- Readiness probe
+readinessProbe:
+  tcpSocket:
+    port: mongodb
+  periodSeconds: 10
+
+# -- Seconds mongod gets to shut down cleanly
+terminationGracePeriodSeconds: 60
+
+networkPolicy:
+  # -- Create a NetworkPolicy that allows ingress to mongod only from the peers below
+  enabled: false
+  # -- Allowed ingress peers (`from` entries), such as podSelector or namespaceSelector
+  from: []
+
+# -- Node selector
+nodeSelector: {}
+# -- Tolerations
+tolerations: []
+# -- Affinity
+affinity: {}

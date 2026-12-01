@@ -44,10 +44,26 @@ cosign verify ghcr.io/jaturu/mongod:8.0 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
+## Helm chart
+
+`charts/mongod` runs one standalone mongod from the minimal image, with a PersistentVolumeClaim,
+a read only root filesystem and no service account token. Its README covers the values and how
+to turn on authentication.
+
+```sh
+helm install mongod oci://ghcr.io/jaturu/charts/mongod --namespace db --create-namespace
+```
+
+The chart has its own workflow and versions. Chart changes run lint, template unit tests,
+kubeconform and an install test on kind, and a new chart version is pushed to the registry and
+signed. They never rebuild the images, and image changes never touch the chart.
+
 ## Build locally
 
 Needs Docker and Python 3. `./images.sh <version> test` builds both variants for the host's
-architecture from the published apk repository and runs the smoke test.
+architecture from the published apk repository and runs the smoke test. `make test-all` runs
+the chart checks and needs helm with the helm-unittest plugin, kubeconform, helm-docs and
+shellcheck.
 
 ## License
 

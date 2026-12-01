@@ -1,0 +1,61 @@
+suite: statefulset
+templates:
+  - templates/statefulset.yaml
+tests:
+  - it: uses the appVersion tag by default
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/jaturu/mongod:8.0.38-r0
+
+  - it: prefers a digest over the tag
+    set:
+      image.tag: 8.0.38-r0-20261201
+      image.digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/jaturu/mongod@sha256:0000000000000000000000000000000000000000000000000000000000000000
+
+  - it: runs locked down as uid 999
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext.runAsUser
+          value: 999
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem
+          value: true
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: false
+
+  - it: appends extra arguments
+    set:
+      extraArgs: ["--auth"]
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value: ["--bind_ip_all", "--dbpath", "/data/db", "--auth"]
+
+  - it: keeps data in a claim by default
+    asserts:
+      - equal:
+          path: spec.volumeClaimTemplates[0].spec.resources.requests.storage
+          value: 10Gi
+      - notContains:
+          path: spec.template.spec.volumes
+          content:
+            name: data
+            emptyDir: {}
+
+  - it: uses an emptyDir without persistence
+    set:
+      persistence.enabled: false
+    asserts:
+      - notExists:
+          path: spec.volumeClaimTemplates
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: data
+            emptyDir: {}

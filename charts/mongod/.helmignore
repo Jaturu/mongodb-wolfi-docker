@@ -1,0 +1,7 @@
+# Not part of the packaged chart
+tests/
+README.md.gotmpl
+*.orig
+*.rej
+*~
+.DS_Store

@@ -1,0 +1,27 @@
+apiVersion: v2
+name: mongod
+description: >-
+  A single MongoDB 8.0 mongod on Wolfi, from the minimal ghcr.io/jaturu/mongod image,
+  with persistent storage and a locked down pod.
+type: application
+
+# Chart version (SemVer), bump on every chart change.
+version: 0.1.0
+
+# Package version of the image the chart is tested with. The default image tag.
+appVersion: "8.0.38-r0"
+
+kubeVersion: ">=1.29.0-0"
+
+home: https://github.com/Jaturu/mongodb-wolfi-docker
+sources:
+  - https://github.com/Jaturu/mongodb-wolfi-docker
+  - https://github.com/Jaturu/mongodb-wolfi
+maintainers:
+  - name: Jaturu
+    url: https://github.com/Jaturu
+keywords:
+  - mongodb
+  - mongod
+  - database
+  - wolfi

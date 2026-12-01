@@ -1,0 +1,40 @@
+{{ template "chart.header" . }}
+
+{{ template "chart.badgesSection" . }}
+
+{{ template "chart.description" . }}
+
+The image is the minimal `ghcr.io/jaturu/mongod` from
+[mongodb-wolfi-docker](https://github.com/Jaturu/mongodb-wolfi-docker): mongod and its libraries,
+no shell, running as uid 999. The pod runs with a read only root filesystem, no capabilities and
+no service account token. The probes check the port, since the image has no shell to run a
+client in.
+
+## Install
+
+```sh
+helm install mongod oci://ghcr.io/jaturu/charts/mongod --version {{ template "chart.version" . }} \
+  --namespace db --create-namespace
+```
+
+Set `image.tag` to a dated tag such as `8.0.38-r0-20261201`, or `image.digest`, for an image that
+never changes. The default follows the newest image of the chart's package version.
+
+## Authentication
+
+mongod starts without authentication. Create an admin user, for example through a
+port-forward, then turn authentication on:
+
+```sh
+kubectl -n db port-forward statefulset/mongod 27017
+mongosh mongodb://127.0.0.1:27017/admin --eval 'db.createUser({user: "admin", pwd: passwordPrompt(), roles: ["root"]})'
+helm upgrade mongod oci://ghcr.io/jaturu/charts/mongod --reuse-values --set 'extraArgs={--auth}'
+```
+
+## Scope
+
+One standalone mongod. Replica sets and sharding are not covered by this chart.
+
+{{ template "chart.requirementsSection" . }}
+
+{{ template "chart.valuesSection" . }}

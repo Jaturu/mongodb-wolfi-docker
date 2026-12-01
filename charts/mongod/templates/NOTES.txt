@@ -1,0 +1,14 @@
+mongod is reachable inside the cluster at:
+
+  mongodb://{{ include "mongod.fullname" . }}.{{ .Release.Namespace }}.svc:{{ .Values.service.port }}
+
+{{- if not (has "--auth" .Values.extraArgs) }}
+
+Authentication is off. To turn it on, create an admin user first, for example through a
+port-forward:
+
+  kubectl -n {{ .Release.Namespace }} port-forward statefulset/{{ include "mongod.fullname" . }} 27017
+  mongosh mongodb://127.0.0.1:27017/admin --eval 'db.createUser({user: "admin", pwd: passwordPrompt(), roles: ["root"]})'
+
+then upgrade with --set 'extraArgs={--auth}'.
+{{- end }}

@@ -1,0 +1,157 @@
+name: chart
+
+# Chart checks on every chart change, an install test on kind, and on main a release to the
+# OCI registry when the chart version is new. Image changes never start it.
+on:
+  pull_request:
+    paths:
+      - charts/**
+      - tests/**
+      - Makefile
+      - .github/workflows/chart.yml
+  push:
+    branches: [main]
+    paths:
+      - charts/**
+      - tests/**
+      - Makefile
+      - .github/workflows/chart.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chart-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CHART: charts/mongod
+  CHART_REPO: oci://ghcr.io/jaturu/charts
+  HELM_VERSION: v4.3.1
+  HELM_UNITTEST_VERSION: v1.0.3
+  HELM_DOCS_VERSION: 1.14.2
+  KUBECONFORM_VERSION: v0.8.0
+
+jobs:
+  check:
+    name: lint, unit, schema, docs
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e  # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      - name: Install test tools
+        run: |
+          helm plugin install https://github.com/helm-unittest/helm-unittest \
+            --version "$HELM_UNITTEST_VERSION" --verify=false
+          curl -fsSL "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" \
+            | sudo tar xz -C /usr/local/bin kubeconform
+          curl -fsSL "https://github.com/norwoodj/helm-docs/releases/download/v${HELM_DOCS_VERSION}/helm-docs_${HELM_DOCS_VERSION}_Linux_x86_64.tar.gz" \
+            | sudo tar xz -C /usr/local/bin helm-docs
+
+      - name: Checks
+        run: make test-all
+
+  # Installs the chart on kind with the published image and checks that data survives a restart.
+  install:
+    needs: check
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      tested: ${{ steps.install.outputs.tested }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e  # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Install and test on kind
+        id: install
+        run: |
+          tag="$(awk '/^appVersion:/ {gsub(/"/, "", $2); print $2}' "$CHART/Chart.yaml")"
+          image="ghcr.io/jaturu/mongod:$tag"
+          if ! docker pull --quiet "$image"; then
+            echo "::warning::$image is not published yet, install test skipped"
+            exit 0
+          fi
+          kind create cluster --name chart --wait 120s
+          kind load docker-image "$image" --name chart
+          helm install mongod "$CHART" -n db --create-namespace --set image.pullPolicy=Never --wait --timeout 180s
+          python3 -m venv venv && venv/bin/pip -q install pymongo==4.10.1
+          check() {
+            kubectl -n db port-forward statefulset/mongod 27017 >/dev/null 2>&1 &
+            local pf=$!
+            sleep 3
+            venv/bin/python -c "$1"
+            kill "$pf"
+          }
+          check 'import pymongo; c = pymongo.MongoClient("mongodb://127.0.0.1:27017", serverSelectionTimeoutMS=30000); c.t.t.insert_one({"x": 1}); print(c.server_info()["version"])'
+          kubectl -n db delete pod mongod-0 --wait
+          kubectl -n db wait --for=condition=Ready pod/mongod-0 --timeout=180s
+          check 'import pymongo; c = pymongo.MongoClient("mongodb://127.0.0.1:27017", serverSelectionTimeoutMS=30000); assert c.t.t.count_documents({}) == 1; print("data kept across a restart")'
+          echo "tested=true" >> "$GITHUB_OUTPUT"
+
+  release:
+    needs: [check, install]
+    # Only a chart that was installed with a published image gets released.
+    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.install.outputs.tested == 'true' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e  # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      - name: Push the chart if this version is new
+        id: oci
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(awk '/^version:/ {print $2}' "$CHART/Chart.yaml")"
+          echo "$GH_TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          if helm show chart "$CHART_REPO/mongod" --version "$version" >/dev/null 2>&1; then
+            echo "chart $version is already published, skipped" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          helm package "$CHART" -d dist
+          out="$(helm push "dist/mongod-$version.tgz" "$CHART_REPO" 2>&1)"; echo "$out"
+          digest="$(echo "$out" | awk '/^Digest:/ {print $2}')"
+          [ -n "$digest" ] || { echo "no digest in helm push output" >&2; exit 1; }
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "chart \`${CHART_REPO#oci://}/mongod:$version\` = \`$digest\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532  # v4.1.3
+        if: ${{ steps.oci.outputs.digest != '' }}
+
+      - name: Sign the chart (keyless)
+        if: ${{ steps.oci.outputs.digest != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ steps.oci.outputs.digest }}
+        run: |
+          echo "$GH_TOKEN" | cosign login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          cosign sign --yes "${CHART_REPO#oci://}/mongod@$DIGEST"
