@@ -50,13 +50,22 @@ cosign verify ghcr.io/jaturu/mongod:8.0 \
 a read only root filesystem and no service account token. Its README covers the values and how
 to turn on authentication.
 
+From the OCI registry:
+
 ```sh
 helm install mongod oci://ghcr.io/jaturu/charts/mongod --namespace db --create-namespace
 ```
 
+or from the Helm repository:
+
+```sh
+helm repo add mongodb-wolfi https://jaturu.github.io/mongodb-wolfi-docker
+helm install mongod mongodb-wolfi/mongod --namespace db --create-namespace
+```
+
 The chart has its own workflow and versions. Chart changes run lint, template unit tests,
-kubeconform and an install test on kind, and a new chart version is pushed to the registry and
-signed. They never rebuild the images, and image changes never touch the chart.
+kubeconform and an install test on kind. A new chart version becomes a GitHub release, goes into
+the Helm repository's index on GitHub Pages, and is pushed to the registry and signed. They never rebuild the images, and image changes never touch the chart.
 
 ## Build locally
 

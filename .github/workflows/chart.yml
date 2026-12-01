@@ -1,7 +1,8 @@
 name: chart
 
 # Chart checks on every chart change, an install test on kind, and on main a release to the
-# OCI registry when the chart version is new. Image changes never start it.
+# Helm repository on Pages and the OCI registry when the chart version is new. Image
+# changes never start it.
 on:
   pull_request:
     paths:
@@ -114,17 +115,32 @@ jobs:
     if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.install.outputs.tested == 'true' }}
     runs-on: ubuntu-24.04
     permissions:
-      contents: read
+      contents: write
       packages: write
       id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          persist-credentials: false
+          fetch-depth: 0
 
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e  # v5.1.0
         with:
           version: ${{ env.HELM_VERSION }}
+
+      - name: Configure git
+        run: |
+          git config user.name "$GITHUB_ACTOR"
+          git config user.email "$GITHUB_ACTOR@users.noreply.github.com"
+
+      # The classic Helm repository: a GitHub release per chart version and index.yaml on Pages.
+      - name: Release to GitHub and the gh-pages index
+        uses: helm/chart-releaser-action@92c6b97fa9f664492a2592e0d1d80bc6bf378957  # v1.9.0
+        with:
+          charts_dir: charts
+          skip_existing: true
+          pages_branch: gh-pages
+        env:
+          CR_TOKEN: ${{ github.token }}
 
       - name: Push the chart if this version is new
         id: oci

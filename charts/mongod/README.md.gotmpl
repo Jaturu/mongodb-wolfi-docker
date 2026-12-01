@@ -17,6 +17,13 @@ helm install mongod oci://ghcr.io/jaturu/charts/mongod --version {{ template "ch
   --namespace db --create-namespace
 ```
 
+or from the Helm repository:
+
+```sh
+helm repo add mongodb-wolfi https://jaturu.github.io/mongodb-wolfi-docker
+helm install mongod mongodb-wolfi/mongod --version {{ template "chart.version" . }} --namespace db --create-namespace
+```
+
 Set `image.tag` to a dated tag such as `8.0.38-r0-20261201`, or `image.digest`, for an image that
 never changes. The default follows the newest image of the chart's package version.
 
