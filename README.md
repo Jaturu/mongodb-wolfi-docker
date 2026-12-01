@@ -1,0 +1,55 @@
+# mongodb-wolfi-docker
+
+Container images and a Helm chart for MongoDB 8.0 `mongod` on [Wolfi](https://wolfi.dev). The
+images are assembled with [apko](https://github.com/chainguard-dev/apko) from Wolfi's packages and
+the `mongod-8.0` apk built from source in
+[mongodb-wolfi](https://github.com/Jaturu/mongodb-wolfi), which also publishes its tests.
+
+## Images
+
+`ghcr.io/jaturu/mongod`, for x86_64 and aarch64:
+
+| Tag | Contents |
+| --- | --- |
+| `8.0.38-r0-20261201` | mongod and the libraries it needs. No shell, no package manager. Never moves. |
+| `8.0.38-r0-20261201-dev` | the same plus busybox and apk. Never moves. |
+| `8.0.38-r0`, `8.0` | the newest build of that package, or of 8.0. Moves. |
+| `8.0.38-r0-dev`, `8.0-dev` | the same for the -dev variant. Moves. |
+
+The first part is the apk's version, the date is the UTC day the image was built. A second build
+on the same day gets `.1` after the date. Use a dated tag or a digest when the image must never
+change.
+
+Both run as uid 999 with data in `/data/db`:
+
+```sh
+docker run -d -p 27017:27017 -v mongo-data:/data/db ghcr.io/jaturu/mongod:8.0
+```
+
+The entrypoint is `mongod`. Arguments replace the default `--bind_ip_all --dbpath /data/db`.
+
+## When images are built
+
+Images are built only when mongodb-wolfi releases a new package (checked once a day), when the
+image configuration here changes, or by hand for an exception rebuild. They are never rebuilt on
+a schedule. A daily rescan checks the newest images and the mongod package SBOM against current
+vulnerability data and opens an issue when a fixable High or Critical finding appears.
+
+Each build is a release in this repository with the image digests and a lock file listing every
+package in each image at its exact version. Images are signed with cosign, keyless:
+
+```sh
+cosign verify ghcr.io/jaturu/mongod:8.0 \
+  --certificate-identity-regexp '^https://github.com/Jaturu/mongodb-wolfi-docker/' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+## Build locally
+
+Needs Docker and Python 3. `./images.sh <version> test` builds both variants for the host's
+architecture from the published apk repository and runs the smoke test.
+
+## License
+
+The configuration, scripts and workflows are under the Apache License 2.0 in `LICENSE`. MongoDB
+itself is under the Server Side Public License (SSPL) v1, and the images carry its license text.
