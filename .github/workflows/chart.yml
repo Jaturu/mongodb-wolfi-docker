@@ -154,7 +154,8 @@ jobs:
             exit 0
           fi
           helm package "$CHART" -d dist
-          out="$(helm push "dist/mongod-$version.tgz" "$CHART_REPO" 2>&1)"; echo "$out"
+          out="$(helm push "dist/mongod-$version.tgz" "$CHART_REPO" 2>&1)" || { echo "$out"; exit 1; }
+          echo "$out"
           digest="$(echo "$out" | awk '/^Digest:/ {print $2}')"
           [ -n "$digest" ] || { echo "no digest in helm push output" >&2; exit 1; }
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
