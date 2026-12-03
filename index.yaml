@@ -3,6 +3,30 @@ entries:
   mongod:
   - apiVersion: v2
     appVersion: 8.0.38-r0
+    created: "2026-12-03T03:39:26.131601191Z"
+    description: A single MongoDB 8.0 mongod on Wolfi, from the minimal ghcr.io/jaturu/mongod
+      image, with persistent storage and a locked down pod.
+    digest: 1d39133c7512c9999c5fedda842d9e118cfb11db00419f41d34e4c9643036d98
+    home: https://github.com/Jaturu/mongodb-wolfi-docker
+    keywords:
+    - mongodb
+    - mongod
+    - database
+    - wolfi
+    kubeVersion: '>=1.29.0-0'
+    maintainers:
+    - name: Jaturu
+      url: https://github.com/Jaturu
+    name: mongod
+    sources:
+    - https://github.com/Jaturu/mongodb-wolfi-docker
+    - https://github.com/Jaturu/mongodb-wolfi
+    type: application
+    urls:
+    - https://github.com/Jaturu/mongodb-wolfi-docker/releases/download/mongod-0.1.1/mongod-0.1.1.tgz
+    version: 0.1.1
+  - apiVersion: v2
+    appVersion: 8.0.38-r0
     created: "2026-12-01T21:25:01.554946516Z"
     description: A single MongoDB 8.0 mongod on Wolfi, from the minimal ghcr.io/jaturu/mongod
       image, with persistent storage and a locked down pod.
@@ -25,4 +49,4 @@ entries:
     urls:
     - https://github.com/Jaturu/mongodb-wolfi-docker/releases/download/mongod-0.1.0/mongod-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-01T21:25:01.55495581Z"
+generated: "2026-12-03T03:39:26.131606888Z"
