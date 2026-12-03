@@ -11,6 +11,7 @@ contents:
     - ca-certificates-bundle
     - wolfi-baselayout
     - mongod-8.0=@VERSION@
+    - mongod-entrypoint
 
 accounts:
   groups:
@@ -32,8 +33,9 @@ paths:
 
 work-dir: /data/db
 
+# Runs mongod, creating the root user first when MONGO_INITDB_ROOT_* are set.
 entrypoint:
-  command: /usr/bin/mongod
+  command: /usr/bin/mongod-entrypoint
 
 cmd: --bind_ip_all --dbpath /data/db
 
