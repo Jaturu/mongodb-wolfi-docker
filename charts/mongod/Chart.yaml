@@ -6,7 +6,7 @@ description: >-
 type: application
 
 # Chart version (SemVer), bump on every chart change.
-version: 0.1.0
+version: 0.1.1
 
 # Package version of the image the chart is tested with. The default image tag.
 appVersion: "8.0.38-r0"

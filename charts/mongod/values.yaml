@@ -18,7 +18,7 @@ nameOverride: ""
 fullnameOverride: ""
 
 # -- Extra mongod command line arguments, added after `--bind_ip_all --dbpath /data/db`.
-# Add `--auth` once an admin user exists, see the README.
+# Add `--auth` once an admin user exists, or set the root user variables, see the README.
 extraArgs: []
 
 # -- Extra environment variables for the mongod container

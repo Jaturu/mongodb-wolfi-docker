@@ -1,6 +1,6 @@
 # mongod
 
-![Version: 0.1.0](https://img.shields.io/badge/Version-0.1.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 8.0.38-r0](https://img.shields.io/badge/AppVersion-8.0.38--r0-informational?style=flat-square)
+![Version: 0.1.1](https://img.shields.io/badge/Version-0.1.1-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 8.0.38-r0](https://img.shields.io/badge/AppVersion-8.0.38--r0-informational?style=flat-square)
 
 A single MongoDB 8.0 mongod on Wolfi, from the minimal ghcr.io/jaturu/mongod image, with persistent storage and a locked down pod.
 
@@ -13,7 +13,7 @@ client in.
 ## Install
 
 ```sh
-helm install mongod oci://ghcr.io/jaturu/charts/mongod --version 0.1.0 \
+helm install mongod oci://ghcr.io/jaturu/charts/mongod --version 0.1.1 \
   --namespace db --create-namespace
 ```
 
@@ -21,7 +21,7 @@ or from the Helm repository:
 
 ```sh
 helm repo add mongodb-wolfi https://jaturu.github.io/mongodb-wolfi-docker
-helm install mongod mongodb-wolfi/mongod --version 0.1.0 --namespace db --create-namespace
+helm install mongod mongodb-wolfi/mongod --version 0.1.1 --namespace db --create-namespace
 ```
 
 Set `image.tag` to a dated tag such as `8.0.38-r0-20261201`, or `image.digest`, for an image that
@@ -29,7 +29,27 @@ never changes. The default follows the newest image of the chart's package versi
 
 ## Authentication
 
-mongod starts without authentication. Create an admin user, for example through a
+mongod starts without authentication unless the root user variables are set. With them, the
+first start on an empty volume creates that user with the `root` role, and every start turns
+authentication on:
+
+```sh
+kubectl -n db create secret generic mongod-root --from-literal=username=admin \
+  --from-literal=password="$(openssl rand -base64 24)"
+```
+
+```yaml
+extraEnv:
+  - name: MONGO_INITDB_ROOT_USERNAME
+    valueFrom:
+      secretKeyRef: {name: mongod-root, key: username}
+  - name: MONGO_INITDB_ROOT_PASSWORD
+    valueFrom:
+      secretKeyRef: {name: mongod-root, key: password}
+```
+
+A volume that already holds data keeps its users, so changing the secret later does not change
+the password. On an existing install without them, create an admin user, for example through a
 port-forward, then turn authentication on:
 
 ```sh

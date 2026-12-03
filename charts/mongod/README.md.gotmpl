@@ -29,7 +29,27 @@ never changes. The default follows the newest image of the chart's package versi
 
 ## Authentication
 
-mongod starts without authentication. Create an admin user, for example through a
+mongod starts without authentication unless the root user variables are set. With them, the
+first start on an empty volume creates that user with the `root` role, and every start turns
+authentication on:
+
+```sh
+kubectl -n db create secret generic mongod-root --from-literal=username=admin \
+  --from-literal=password="$(openssl rand -base64 24)"
+```
+
+```yaml
+extraEnv:
+  - name: MONGO_INITDB_ROOT_USERNAME
+    valueFrom:
+      secretKeyRef: {name: mongod-root, key: username}
+  - name: MONGO_INITDB_ROOT_PASSWORD
+    valueFrom:
+      secretKeyRef: {name: mongod-root, key: password}
+```
+
+A volume that already holds data keeps its users, so changing the secret later does not change
+the password. On an existing install without them, create an admin user, for example through a
 port-forward, then turn authentication on:
 
 ```sh

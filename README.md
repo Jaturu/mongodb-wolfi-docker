@@ -26,7 +26,19 @@ Both run as uid 999 with data in `/data/db`:
 docker run -d -p 27017:27017 -v mongo-data:/data/db ghcr.io/jaturu/mongod:8.0
 ```
 
-The entrypoint is `mongod`. Arguments replace the default `--bind_ip_all --dbpath /data/db`.
+The entrypoint is `mongod-entrypoint`, which runs mongod with the arguments given. Arguments replace
+the default `--bind_ip_all --dbpath /data/db`.
+
+To start with access control, set `MONGO_INITDB_ROOT_USERNAME` and `MONGO_INITDB_ROOT_PASSWORD`,
+or the `_FILE` variants for a mounted secret, as with the official mongo image. On an empty data
+directory the first start creates that user with the `root` role, and every start with them set
+adds `--auth`:
+
+```sh
+docker run -d -p 27017:27017 -v mongo-data:/data/db -e MONGO_INITDB_ROOT_USERNAME=admin \n  -e MONGO_INITDB_ROOT_PASSWORD_FILE=/run/secrets/mongo-root ghcr.io/jaturu/mongod:8.0
+```
+
+There is no `/docker-entrypoint-initdb.d`, since the minimal image has no shell to run scripts.
 
 ### Client image
 
