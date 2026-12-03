@@ -35,10 +35,14 @@ directory the first start creates that user with the `root` role, and every star
 adds `--auth`:
 
 ```sh
-docker run -d -p 27017:27017 -v mongo-data:/data/db -e MONGO_INITDB_ROOT_USERNAME=admin \n  -e MONGO_INITDB_ROOT_PASSWORD_FILE=/run/secrets/mongo-root ghcr.io/jaturu/mongod:8.0
+docker run -d -p 27017:27017 -v mongo-data:/data/db \
+  -v "$PWD/root-password:/run/secrets/mongo-root:ro" \
+  -e MONGO_INITDB_ROOT_USERNAME=admin -e MONGO_INITDB_ROOT_PASSWORD_FILE=/run/secrets/mongo-root \
+  ghcr.io/jaturu/mongod:8.0
 ```
 
-There is no `/docker-entrypoint-initdb.d`, since the minimal image has no shell to run scripts.
+The password file must be readable by uid 999. There is no `/docker-entrypoint-initdb.d`, since
+the minimal image has no shell to run scripts.
 
 ### Client image
 
@@ -96,7 +100,8 @@ helm install mongod mongodb-wolfi/mongod --namespace db --create-namespace
 
 The chart has its own workflow and versions. Chart changes run lint, template unit tests,
 kubeconform and an install test on kind. A new chart version becomes a GitHub release, goes into
-the Helm repository's index on GitHub Pages, and is pushed to the registry and signed. They never rebuild the images, and image changes never touch the chart.
+the Helm repository's index on GitHub Pages, and is pushed to the registry and signed.
+Chart releases never rebuild the images, and image changes never touch the chart.
 
 ## Build locally
 
