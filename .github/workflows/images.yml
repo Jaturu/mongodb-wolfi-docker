@@ -19,7 +19,7 @@ on:
         options: [all, mongod, mongosh]
         default: all
       version:
-        description: Package version, such as 8.0.38-r0. Empty means the latest release. Needs one image.
+        description: Package version, such as 9.0.8-r0. Empty means the latest release of each line. Needs one image.
         type: string
         default: ""
 
@@ -74,21 +74,28 @@ jobs:
           curl -fsSL "$APK_REPO/mongodb-wolfi.rsa.pub" | cmp - mongodb-wolfi.rsa.pub
           tags="$(gh api "repos/Jaturu/mongodb-wolfi/releases?per_page=100" --jq '.[]|select(.draft|not)|.tag_name')"
           builds="[]"
+          # The newest MongoDB line's image is GitHub's latest release here.
+          newest="$(echo "$tags" | { grep -E '^v[0-9]+[.][0-9]+[.]' || true; } | sed 's/^v//' | cut -d. -f1,2 | sort -V | tail -n 1)"
           for name in mongod mongosh; do
             [ "$IMAGE" = all ] || [ "$IMAGE" = "$name" ] || continue
+            # The release list is newest first. mongod gets the newest release of each MongoDB
+            # line, mongosh its newest release.
             case "$name" in
-              mongod) pattern='^v8\.0\.' strip=v ;;
-              mongosh) pattern='^mongosh-v' strip=mongosh-v ;;
+              mongod) versions="$(echo "$tags" | { grep -E '^v[0-9]+[.][0-9]+[.]' || true; } | sed 's/^v//' | awk -F. '!seen[$1"."$2]++')" ;;
+              mongosh) versions="$(echo "$tags" | { grep -m1 '^mongosh-v' || true; } | sed 's/^mongosh-v//')" ;;
             esac
-            # Newest release of that package, the release list is newest first.
-            latest="$(echo "$tags" | grep -m1 -E "$pattern" || true)"
-            version="${INPUT_VERSION:-${latest#"$strip"}}"
-            if [ -z "$version" ]; then echo "$name: no release yet"; continue; fi
-            if [ "$EVENT" = schedule ] && docker manifest inspect "ghcr.io/jaturu/$name:$version" >/dev/null 2>&1; then
-              echo "$name $version: image exists"; continue
-            fi
-            echo "$name $version: build"
-            builds="$(echo "$builds" | jq -c --arg n "$name" --arg v "$version" '. + [{name: $n, version: $v}]')"
+            versions="${INPUT_VERSION:-$versions}"
+            if [ -z "$versions" ]; then echo "$name: no release yet"; continue; fi
+            for version in $versions; do
+              if [ "$EVENT" = schedule ] && docker manifest inspect "ghcr.io/jaturu/$name:$version" >/dev/null 2>&1; then
+                echo "$name $version: image exists"; continue
+              fi
+              latest=false
+              [ "$name" = mongod ] && [ "$(echo "$version" | cut -d. -f1,2)" = "$newest" ] && latest=true
+              echo "$name $version: build"
+              builds="$(echo "$builds" | jq -c --arg n "$name" --arg v "$version" --argjson l "$latest" \
+                '. + [{name: $n, version: $v, latest: $l}]')"
+            done
           done
           echo "builds=$builds" >> "$GITHUB_OUTPUT"
 
@@ -105,7 +112,7 @@ jobs:
             runner: ubuntu-24.04
           - arch: aarch64
             runner: ubuntu-24.04-arm
-    name: test ${{ matrix.build.name }} (${{ matrix.arch }})
+    name: test ${{ matrix.build.name }} ${{ matrix.build.version }} (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -124,7 +131,7 @@ jobs:
       fail-fast: false
       matrix:
         build: ${{ fromJSON(needs.plan.outputs.builds) }}
-    name: publish ${{ matrix.build.name }}
+    name: publish ${{ matrix.build.name }} ${{ matrix.build.version }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -183,9 +190,10 @@ jobs:
           IMAGE: ghcr.io/jaturu/${{ matrix.build.name }}
           VERSION: ${{ matrix.build.version }}
           FIXED: ${{ steps.tags.outputs.fixed }}
+          LATEST: ${{ matrix.build.latest }}
         run: |
           case "$NAME" in
-            mongod) tag="$FIXED" pkgtag="v$VERSION" pkg=mongod-8.0 ;;
+            mongod) tag="$FIXED" pkgtag="v$VERSION" pkg="mongod-$(echo "$VERSION" | cut -d. -f1,2)" ;;
             mongosh) tag="mongosh-$FIXED" pkgtag="mongosh-v$VERSION" pkg=mongosh ;;
           esac
           {
@@ -201,7 +209,6 @@ jobs:
           } > notes.md
           cp "work-images/$NAME.lock.json" "$NAME-$FIXED.lock.json"
           cp "work-images/$NAME-dev.lock.json" "$NAME-$FIXED-dev.lock.json"
-          latest=true; [ "$NAME" = mongod ] || latest=false
           gh release create "$tag" "$NAME-$FIXED.lock.json" "$NAME-$FIXED-dev.lock.json" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$NAME $FIXED" --notes-file notes.md \
-            --latest="$latest"
+            --latest="$LATEST"

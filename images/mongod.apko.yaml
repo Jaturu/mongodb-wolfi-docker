@@ -10,7 +10,7 @@ contents:
   packages:
     - ca-certificates-bundle
     - wolfi-baselayout
-    - mongod-8.0=@VERSION@
+    - mongod-@LINE@=@VERSION@
     - mongod-entrypoint
 
 accounts:
@@ -45,5 +45,5 @@ archs:
 
 annotations:
   org.opencontainers.image.source: https://github.com/Jaturu/mongodb-wolfi-docker
-  org.opencontainers.image.description: mongod 8.0 on Wolfi, minimal
+  org.opencontainers.image.description: mongod @LINE@ on Wolfi, minimal
   org.opencontainers.image.licenses: SSPL-1.0
