@@ -1,8 +1,8 @@
 # mongodb-wolfi-docker
 
-Container images and a Helm chart for MongoDB 8.0 `mongod` on [Wolfi](https://wolfi.dev). The
-images are assembled with [apko](https://github.com/chainguard-dev/apko) from Wolfi's packages and
-the `mongod-8.0` apk built from source in
+Container images and a Helm chart for MongoDB 8.0 and 9.0 `mongod` on [Wolfi](https://wolfi.dev).
+The images are assembled with [apko](https://github.com/chainguard-dev/apko) from Wolfi's packages
+and the `mongod-8.0` and `mongod-9.0` apks built from source in
 [mongodb-wolfi](https://github.com/Jaturu/mongodb-wolfi), which also publishes its tests.
 
 ## Images
@@ -15,10 +15,11 @@ the `mongod-8.0` apk built from source in
 | `8.0.38-r0-20261201-dev` | the same plus busybox and apk. Never moves. |
 | `8.0.38-r0`, `8.0` | the newest build of that package, or of 8.0. Moves. |
 | `8.0.38-r0-dev`, `8.0-dev` | the same for the -dev variant. Moves. |
+| `9.0.8-r0`, `9.0`, `9.0-dev` | the same tags for MongoDB 9.0. |
 
 The first part is the apk's version, the date is the UTC day the image was built. A second build
 on the same day gets `.1` after the date. Use a dated tag or a digest when the image must never
-change.
+change. Each MongoDB line has its own tags, so `8.0` never moves to 9.0.
 
 Both run as uid 999 with data in `/data/db`:
 

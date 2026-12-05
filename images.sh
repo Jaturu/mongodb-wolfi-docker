@@ -3,6 +3,7 @@
 # Usage: ./images.sh <version> test             build both variants for this host and smoke test them
 #        ./images.sh <version> publish <image> <tag>...   push both variants, -dev adds its suffix
 # NAME picks the image, mongod (default) or mongosh, and <version> is that package's version.
+# For mongod the version also picks the MongoDB line, mongod-9.0 for 9.0.8-r0.
 # REPO overrides the apk repository, a URL or a local directory such as publish.sh's site/.
 set -euo pipefail
 
@@ -14,6 +15,7 @@ MONGOD_IMAGE="${MONGOD_IMAGE:-ghcr.io/jaturu/mongod:8.0}"
 
 [ $# -ge 2 ] || { echo "usage: $0 <version> test|publish [<image> <tag>...]" >&2; exit 2; }
 version="$1" mode="$2"; shift 2
+line="$(echo "$version" | cut -d. -f1,2)"
 case "$NAME" in mongod|mongosh) ;; *) echo "unknown image: $NAME" >&2; exit 2 ;; esac
 cd "$(dirname "$0")"
 repo="${REPO:-https://jaturu.github.io/mongodb-wolfi}"
@@ -30,7 +32,7 @@ apko() { docker run --rm --user "$(id -u):$(id -g)" "${mounts[@]}" "$APKO" "$@";
 
 # Each variant's config, with its package versions locked so tests and publishing match.
 for v in "${VARIANTS[@]}"; do
-    sed -e "s#@VERSION@#$version#" -e "s#@REPO@#$repo#" "images/$NAME$v.apko.yaml" > "work-images/$NAME$v.yaml"
+    sed -e "s#@VERSION@#$version#" -e "s#@LINE@#$line#" -e "s#@REPO@#$repo#" "images/$NAME$v.apko.yaml" > "work-images/$NAME$v.yaml"
     apko lock "$NAME$v.yaml" --output "$NAME$v.lock.json"
 done
 

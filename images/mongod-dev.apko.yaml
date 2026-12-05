@@ -13,7 +13,7 @@ contents:
     - wolfi-keys
     - busybox
     - apk-tools
-    - mongod-8.0=@VERSION@
+    - mongod-@LINE@=@VERSION@
     - mongod-entrypoint
 
 accounts:
@@ -48,5 +48,5 @@ archs:
 
 annotations:
   org.opencontainers.image.source: https://github.com/Jaturu/mongodb-wolfi-docker
-  org.opencontainers.image.description: mongod 8.0 on Wolfi, with busybox and apk
+  org.opencontainers.image.description: mongod @LINE@ on Wolfi, with busybox and apk
   org.opencontainers.image.licenses: SSPL-1.0
